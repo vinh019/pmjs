@@ -106,5 +106,9 @@
 
   PMJS.phases.on('afterGuestPlugins', 'pmjs-rpgmaker.input', function() {
     if (!installInputBridge()) throw new Error('RPG Maker Input did not initialize');
+    if (typeof Input !== 'undefined' && Input.gamepadMapper) {
+      if (Input.gamepadMapper[9] === undefined) Input.gamepadMapper[9] = 'menu';
+      if (Input.gamepadMapper[8] === undefined) Input.gamepadMapper[8] = 'escape';
+    }
   });
 })();
