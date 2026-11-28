@@ -151,25 +151,28 @@ async function loadCatalog(options) {
         !data.mapIndex || typeof data.mapIndex !== 'object' || !data.artifactHashes ||
         !Array.isArray(data.discoveredProcessors) || !data.processorHashes ||
         JSON.stringify(data.discoveredProcessors) !== JSON.stringify(processorDiscovery(options))) throw new Error('catalog metadata or processor discovery changed');
-    for (const [file, expected] of Object.entries(data.processorHashes))
-      if (hash(await fsp.readFile(file)) !== expected) throw new Error('processor file changed: ' + file);
-    if (data.portArtifacts.some(([id]) => !/^[a-f0-9]{64}$/.test(data.artifactHashes[id] || ''))) throw new Error('missing artifact checksum');
-    for (const failure of data.ordinaryFailures) {
-      if (!failure || typeof failure.source !== 'string' || typeof failure.reason !== 'string' ||
-          !Array.isArray(failure.dependencies) || !failure.dependencies.length)
-        throw new Error('invalid ordinary source failure');
-      for (const dependency of failure.dependencies) {
-        if (!dependency || !['source', 'file', 'identity', 'hash'].every(key => typeof dependency[key] === 'string') ||
-            !/^[a-f0-9]{64}$/.test(dependency.hash)) throw new Error('invalid ordinary failure dependency');
-        const file = native.assets.sourcePath ? native.assets.sourcePath(dependency.source) : path.join(gameRoot, dependency.source);
-        if (file !== dependency.file)
-          throw new Error('previously unprocessable source changed: ' + failure.source);
-        const current = fileIdentity(await fsp.stat(file, { bigint: true }));
-        if (current !== dependency.identity) {
-          const checksum = crypto.createHash('sha256');
-          for await (const chunk of fs.createReadStream(file)) checksum.update(chunk);
-          if (checksum.digest('hex') !== dependency.hash || fileIdentity(await fsp.stat(file, { bigint: true })) !== current)
+    const trustCache = Boolean(options.trustCache) || process.env.PMJS_TRUST_CACHE === '1';
+    if (!trustCache) {
+      for (const [file, expected] of Object.entries(data.processorHashes))
+        if (hash(await fsp.readFile(file)) !== expected) throw new Error('processor file changed: ' + file);
+      if (data.portArtifacts.some(([id]) => !/^[a-f0-9]{64}$/.test(data.artifactHashes[id] || ''))) throw new Error('missing artifact checksum');
+      for (const failure of data.ordinaryFailures) {
+        if (!failure || typeof failure.source !== 'string' || typeof failure.reason !== 'string' ||
+            !Array.isArray(failure.dependencies) || !failure.dependencies.length)
+          throw new Error('invalid ordinary source failure');
+        for (const dependency of failure.dependencies) {
+          if (!dependency || !['source', 'file', 'identity', 'hash'].every(key => typeof dependency[key] === 'string') ||
+              !/^[a-f0-9]{64}$/.test(dependency.hash)) throw new Error('invalid ordinary failure dependency');
+          const file = native.assets.sourcePath ? native.assets.sourcePath(dependency.source) : path.join(gameRoot, dependency.source);
+          if (file !== dependency.file)
             throw new Error('previously unprocessable source changed: ' + failure.source);
+          const current = fileIdentity(await fsp.stat(file, { bigint: true }));
+          if (current !== dependency.identity) {
+            const checksum = crypto.createHash('sha256');
+            for await (const chunk of fs.createReadStream(file)) checksum.update(chunk);
+            if (checksum.digest('hex') !== dependency.hash || fileIdentity(await fsp.stat(file, { bigint: true })) !== current)
+              throw new Error('previously unprocessable source changed: ' + failure.source);
+          }
         }
       }
     }
@@ -177,20 +180,21 @@ async function loadCatalog(options) {
     const packed = options.images === false ? new Map() : await require('./packed-cache.cjs').loadPackedCache(root, native, logger);
     if (packed === null || packed.damagedPacks?.length || data.packedImages !== (packed.size > 0)) throw new Error('packed image catalog changed');
     const releaseLease = await adoptInstalledLease(native.assets, root, data.keys);
-    const derived = installationReport(await native.assets.installDerivedCatalog(data.derived, false, true), 'derived catalog');
+    const verifyCatalogFiles = !trustCache;
+    const derived = installationReport(await native.assets.installDerivedCatalog(data.derived, false, verifyCatalogFiles), 'derived catalog');
     if (derived.rejected.length || derived.accepted.length !== data.derived.length) throw new Error('derived catalog rejected');
-    const images = installationReport(await native.assets.installPreparedCatalog(data.entries, false, true), 'image catalog');
+    const images = installationReport(await native.assets.installPreparedCatalog(data.entries, false, verifyCatalogFiles), 'image catalog');
     if (images.rejected.length || images.accepted.length !== data.entries.length) throw new Error('image catalog rejected');
     if (native.assets.installImageStorage) {
-      const storage = installationReport(await native.assets.installImageStorage(data.storage, true), 'image storage');
+      const storage = installationReport(await native.assets.installImageStorage(data.storage, verifyCatalogFiles), 'image storage');
       if (storage.rejected.length || storage.accepted.length !== data.storage.length) throw new Error('storage catalog rejected');
     }
     if (native.media?.installAudioViews) {
-      const audio = installationReport(native.media.installAudioViews(data.audio, true), 'audio views');
+      const audio = installationReport(native.media.installAudioViews(data.audio, verifyCatalogFiles), 'audio views');
       if (audio.rejected.length || audio.accepted.length !== data.audio.length) throw new Error('audio catalog rejected');
     }
     if (options.maps) {
-      const tiles = installationReport(await native.assets.installTileSetCatalog(data.tiles, false, true), 'tile catalog');
+      const tiles = installationReport(await native.assets.installTileSetCatalog(data.tiles, false, verifyCatalogFiles), 'tile catalog');
       if (tiles.rejected.length || tiles.accepted.length !== data.tiles.length) throw new Error('tile catalog rejected');
       native.assets.preparedMapIndex = data.mapIndex;
     }

@@ -219,6 +219,22 @@
       "modules": [
         "js/pmjs-plugins/yanfly/item-core.js"
       ]
+    },
+    {
+      "plugins": [
+        "YEP_KeyNameEntry"
+      ],
+      "modules": [
+        "js/pmjs-plugins/yanfly/key-name-entry.js"
+      ]
+    },
+    {
+      "plugins": [
+        "Community_Lighting"
+      ],
+      "modules": [
+        "js/pmjs-plugins/community/lighting.js"
+      ]
     }
   ]
 }

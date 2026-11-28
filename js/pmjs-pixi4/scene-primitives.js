@@ -466,7 +466,37 @@ function ensureNativeRectTileLayer(layer) {
       layer._pmjsNativeCompiledGeneration = generation;
     } else {
       var transferredPoints = points;
-      if (PMJS.optimizations.isEnabled('tilemap.bulk-layer-transfer')) {
+      var textureCount = handles.length;
+      var invalidTiles = 0;
+      for (var checkIndex = 8; checkIndex < points.length; checkIndex += 9) {
+        var texId = points[checkIndex];
+        if (!Number.isFinite(texId) || texId < 0 || texId >= textureCount || Math.floor(texId) !== texId) {
+          invalidTiles++;
+        }
+      }
+      if (invalidTiles > 0) {
+        var validLength = points.length - invalidTiles * 9;
+        if (validLength <= 0) {
+          if (layer._pmjsNativeLayer) pmjsReleaseNativeGeometry(layer, 'tile');
+          layer._pmjsNativeTextureSignature = textureSignature;
+          layer._pmjsNativePointSnapshot = usePersistentCache ? points.slice() : null;
+          layer._pmjsNativeTrackedPoints = points;
+          layer._pmjsNativeCompiledGeneration = generation;
+          return 0;
+        }
+        var filtered = new Float32Array(validLength);
+        var writeOffset = 0;
+        for (var readIndex = 0; readIndex + 8 < points.length; readIndex += 9) {
+          var tileTexId = points[readIndex + 8];
+          if (Number.isFinite(tileTexId) && tileTexId >= 0 && tileTexId < textureCount && Math.floor(tileTexId) === tileTexId) {
+            for (var field = 0; field < 9; field++) {
+              filtered[writeOffset + field] = points[readIndex + field];
+            }
+            writeOffset += 9;
+          }
+        }
+        transferredPoints = filtered;
+      } else if (PMJS.optimizations.isEnabled('tilemap.bulk-layer-transfer')) {
         var staging = layer._pmjsNativePointStaging;
         if (!staging || staging.length !== points.length) {
           staging = layer._pmjsNativePointStaging = new Float32Array(points.length);

@@ -45,19 +45,57 @@ documentTarget.createElement = function(tagName) {
 documentTarget.createTextNode = function(text) {
   return new TextNode(text);
 };
+var indexHtmlElementsPopulated = false;
+PMJS.web.populateIndexHtmlElements = function(html) {
+  if (typeof html !== 'string' || !html) return 0;
+  var cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+  var ignoredTags = { html: true, head: true, body: true, script: true, link: true, meta: true, title: true };
+  var pattern = /<([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*\bid\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
+  var match;
+  var added = 0;
+  while ((match = pattern.exec(cleaned)) !== null) {
+    var tag = match[1].toLowerCase();
+    var id = match[2] || match[3] || match[4] || '';
+    if (!id || ignoredTags[tag]) continue;
+    if (findElementById(documentTarget.documentElement, id)) continue;
+    var el = documentTarget.createElement(tag);
+    el.id = id;
+    documentTarget.body.appendChild(el);
+    added++;
+  }
+  return added;
+};
+
+function findElementById(node, id) {
+  if (node.id === id) return node;
+  var children = node.children || [];
+  for (var child of children) {
+    var match = findElementById(child, id);
+    if (match) return match;
+  }
+  return null;
+}
+
 documentTarget.getElementById = function(id) {
   id = String(id);
   if (!id) return null;
-  function find(node) {
-    if (node.id === id) return node;
-    var children = node.children || [];
-    for (var child of children) {
-      var match = find(child);
-      if (match) return match;
-    }
-    return null;
+  var found = findElementById(this.documentElement, id);
+  if (!found && !indexHtmlElementsPopulated &&
+      typeof NativeHost !== 'undefined' && NativeHost.fs &&
+      typeof NativeHost.fs.exists === 'function' &&
+      typeof NativeHost.fs.readText === 'function') {
+    indexHtmlElementsPopulated = true;
+    try {
+      if (NativeHost.fs.exists('index.html')) {
+        PMJS.web.populateIndexHtmlElements(NativeHost.fs.readText('index.html'));
+        found = findElementById(this.documentElement, id);
+      }
+    } catch (_) {}
   }
-  return find(this.documentElement);
+  return found;
 };
 documentTarget.getElementsByTagName = function(tagName) {
   var results = this.documentElement.getElementsByTagName(tagName);
