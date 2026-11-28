@@ -117,17 +117,6 @@ function resolveDefaults(input) {
       assetPreparation.astc = { enabled: true, quality };
       policyOverrides.astc = true;
     }
-    if (!policyOverrides.losslessPrefixes) {
-      assetPreparation.losslessPrefixes = [
-        'img/characters/',
-        'img/tilesets/',
-        'img/system/',
-        'img/faces/',
-        'img/animations/',
-        'img/menus/'
-      ];
-      policyOverrides.losslessPrefixes = true;
-    }
   }
   assetPreparation.losslessPrefixes = validLosslessPrefixes(assetPreparation.losslessPrefixes);
   assetPreparation.astc = astcSettings(assetPreparation.astc);
