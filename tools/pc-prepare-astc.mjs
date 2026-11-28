@@ -24,7 +24,8 @@ const PROCESSOR_IDENTITY = {
   colorManagement: 'skia65',
   processor: 'images-v24-auto-texture-chunks-astcenc4.7',
   decoder: 'libpng-1.6.43-rgba8-color-v2',
-  pageSize: 2048
+  pageSize: 2048,
+  pageCodec: 'lz4-1.10.0-indexed-palette-v3'
 };
 const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const ENCRYPTED_HEADER = Buffer.from('5250474d560000000003010000000000', 'hex');
@@ -296,6 +297,17 @@ async function main() {
   console.log(`  output  : ${prepRoot}`);
   console.log(`  quality : ${opts.quality}, jobs=${opts.jobs}, images=${images.length}`);
 
+  const statePath = path.join(prepRoot, 'preparation-state.json');
+  let existingResults = {};
+  if (fs.existsSync(statePath)) {
+    try {
+      const prev = JSON.parse(await fsp.readFile(statePath, 'utf8'));
+      if (prev?.data?.results && typeof prev.data.results === 'object') {
+        existingResults = prev.data.results;
+      }
+    } catch (_) {}
+  }
+  const stateResults = {};
   const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'pmjs-pc-astc-'));
   let done = 0, hits = 0, generated = 0, skipped = 0;
 
@@ -346,14 +358,13 @@ async function main() {
       astcQuality: opts.quality,
       ...(isEncrypted ? {
         encryption: { version: 1, settingsHash: sysHash },
-        characterLayout: 'mz-standard-v1',
-        encryptedView: 1
+        characterLayout: 'mz-standard-v1'
       } : {})
     });
 
     const entryDir = path.join(entriesRoot, key);
-    const manifestPath = path.join(entryDir, 'manifest.json');
-    if (fs.existsSync(manifestPath)) {
+    if (existingResults['entries/' + key] && fs.existsSync(path.join(entryDir, 'page-0.astc'))) {
+      stateResults['entries/' + key] = existingResults['entries/' + key];
       hits++;
       return;
     }
@@ -362,7 +373,7 @@ async function main() {
     await fsp.mkdir(stageDir, { recursive: true });
     let inputPng = full;
     if (isEncrypted) {
-      inputPng = path.join(stageDir, 'input.png');
+      inputPng = path.join(stageDir, 'source.png');
       await fsp.writeFile(inputPng, pngBytes);
     }
 
@@ -373,6 +384,9 @@ async function main() {
 
     const pages = [{ path: 'page-0.astc', width, height }];
     const outputs = { 'page-0.astc': await sha256File(page0) };
+    if (isEncrypted) {
+      outputs['source.png'] = sha256Buffer(pngBytes);
+    }
 
     if (!opaque) {
       const page1 = path.join(stageDir, 'page-1.astc');
@@ -380,8 +394,6 @@ async function main() {
       pages.push({ path: 'page-1.astc', width, height });
       outputs['page-1.astc'] = await sha256File(page1);
     }
-
-    if (isEncrypted) await fsp.rm(inputPng, { force: true });
 
     const descriptor = {
       version: 1,
@@ -400,8 +412,9 @@ async function main() {
       descriptor,
       descriptorHash: identity(descriptor),
       outputs,
+      ...(isEncrypted ? { decrypted: 'source.png' } : {}),
       workspaceConstrained: false,
-      settings: { recipe, allowAstc: true, astcQuality: opts.quality },
+      settings: { ...(recipe ? { recipe } : {}), allowAstc: true, astcQuality: opts.quality },
       processor: PROCESSOR_IDENTITY,
       dependencies: [
         { source, hash: sourceHash },
@@ -414,7 +427,10 @@ async function main() {
     for (const p of pages) {
       await fsp.copyFile(path.join(stageDir, p.path), path.join(entryDir, p.path));
     }
-    await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+    if (isEncrypted) {
+      await fsp.copyFile(inputPng, path.join(entryDir, 'source.png'));
+    }
+    stateResults['entries/' + key] = manifest;
     await fsp.rm(stageDir, { recursive: true, force: true });
     generated++;
   }
@@ -443,6 +459,10 @@ async function main() {
   } finally {
     await fsp.rm(tempDir, { recursive: true, force: true });
   }
+
+  const stateData = { files: {}, results: stateResults, indices: {}, failures: {} };
+  const stateChecksum = crypto.createHash('sha256').update(JSON.stringify(stateData)).digest('hex');
+  await fsp.writeFile(statePath, JSON.stringify({ version: 1, checksum: stateChecksum, data: stateData }));
 
   const totalSec = ((Date.now() - started) / 1000).toFixed(1);
   console.log(`Done in ${totalSec}s! generated=${generated}, hits=${hits}, skipped=${skipped}`);
