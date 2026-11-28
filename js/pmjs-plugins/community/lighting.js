@@ -74,20 +74,44 @@
         lightmask._pmjsTick = 0;
         lightmask._pmjsLastMapId = -1;
         lightmask._pmjsLastEventCount = -1;
+        lightmask._pmjsLastState = '';
+        lightmask._pmjsIdleTicks = 0;
         lightmask._updateMask = function() {
-          var mapId = (typeof $gameMap !== 'undefined' && $gameMap && typeof $gameMap.mapId === 'function')
-            ? $gameMap.mapId() : -1;
-          var eventCount = (typeof $gameMap !== 'undefined' && $gameMap && typeof $gameMap.events === 'function')
-            ? $gameMap.events().length : -1;
+          var map = (typeof $gameMap !== 'undefined' && $gameMap) || null;
+          var player = (typeof $gamePlayer !== 'undefined' && $gamePlayer) || null;
+          var mapId = (map && typeof map.mapId === 'function') ? map.mapId() : -1;
+          var eventCount = (map && typeof map.events === 'function') ? map.events().length : -1;
+          var dx = map && typeof map._displayX === 'number' ? Math.round(map._displayX * 16) : 0;
+          var dy = map && typeof map._displayY === 'number' ? Math.round(map._displayY * 16) : 0;
+          var px = player && typeof player._realX === 'number' ? Math.round(player._realX * 16) : 0;
+          var py = player && typeof player._realY === 'number' ? Math.round(player._realY * 16) : 0;
+          var pdir = player && typeof player.direction === 'function' ? player.direction() : 0;
+          var dn = (typeof $gameVariables !== 'undefined' && $gameVariables &&
+            typeof $gameVariables.GetDaynightColor === 'function') ? $gameVariables.GetDaynightColor() : '';
+          var state = mapId + '|' + eventCount + '|' + dx + '|' + dy + '|' + px + '|' + py + '|' + pdir + '|' + dn;
+
           this._pmjsTick = (this._pmjsTick || 0) + 1;
-          var unchanged = mapId === this._pmjsLastMapId &&
-            eventCount === this._pmjsLastEventCount &&
-            this._sprites && this._sprites.length > 0;
-          if (unchanged && (this._pmjsTick & 1) === 1) {
-            return;
+          var hasSprites = this._sprites && this._sprites.length > 0;
+          var mapChanged = mapId !== this._pmjsLastMapId || eventCount !== this._pmjsLastEventCount;
+          if (!mapChanged && hasSprites) {
+            if (state === this._pmjsLastState) {
+              this._pmjsIdleTicks = (this._pmjsIdleTicks || 0) + 1;
+              if (this._pmjsIdleTicks < 30) {
+                return;
+              }
+              this._pmjsIdleTicks = 0;
+            } else if ((this._pmjsTick % 3) !== 0) {
+              return;
+            } else {
+              this._pmjsIdleTicks = 0;
+            }
+          } else {
+            this._pmjsIdleTicks = 0;
           }
+
           this._pmjsLastMapId = mapId;
           this._pmjsLastEventCount = eventCount;
+          this._pmjsLastState = state;
           var bmp = this._maskBitmap;
           if (bmp && bmp._context && typeof bmp._context.setTransform === 'function') {
             bmp._context.setTransform(SCALE, 0, 0, SCALE, 0, 0);

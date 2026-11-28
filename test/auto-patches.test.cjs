@@ -138,16 +138,15 @@ test('Community_Lighting adapter downscales lightmask 1/4x, pools sprite 4x, and
   assert.equal(lm.children[0].scale.x, 4);
   assert.equal(lm.children[0].scale.y, 4);
 
-  // Second call on same map is skipped (odd/even throttle)
+  // Subsequent static calls (no map/camera/player change) are skipped during idle window
   lm._updateMask();
-  assert.equal(updateMaskCalls, 2);
   lm._updateMask();
-  assert.equal(updateMaskCalls, 2);
+  assert.equal(updateMaskCalls, 1);
 
-  // Map change triggers immediate redraw even on throttled tick
+  // Map change triggers immediate redraw even during idle window
   currentMapId = 2;
   lm._updateMask();
-  assert.equal(updateMaskCalls, 3);
+  assert.equal(updateMaskCalls, 2);
   assert.equal(lm.children.length, 1);
 });
 
