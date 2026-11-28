@@ -6,6 +6,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -160,20 +161,98 @@ function automaticRecipe(logicalSource, sourceHash, pngHeader, frames) {
   return undefined;
 }
 
-// Fast PNG opacity check from IHDR colorType + tRNS chunk presence
-function pngGuaranteedOpaque(buf) {
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+// Accurate PNG opacity check (matches pmjs asset_processor.cpp opaque check)
+// so opaque RGBA CGs/backgrounds skip redundant page-1.astc (saving ~50% disk & time).
+function isPngOpaque(buf) {
   if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) return false;
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  const bitDepth = buf[24];
   const colorType = buf[25];
-  if (colorType !== 0 && colorType !== 2) return false; // 3=palette, 4=gray+alpha, 6=rgba
+  const interlace = buf[28];
+
+  let hasTrns = false;
+  let trnsAllOpaque = true;
+  const idats = [];
   let offset = 8;
   while (offset + 12 <= buf.length) {
     const len = buf.readUInt32BE(offset);
     const type = buf.subarray(offset + 4, offset + 8).toString('ascii');
-    if (type === 'tRNS') return false;
-    if (type === 'IDAT' || type === 'IEND') break;
-    offset += 12 + len;
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd > buf.length) return false;
+    if (type === 'tRNS') {
+      hasTrns = true;
+      for (let i = dataStart; i < dataEnd; i++) {
+        if (buf[i] !== 255) { trnsAllOpaque = false; break; }
+      }
+    } else if (type === 'IDAT') {
+      idats.push(buf.subarray(dataStart, dataEnd));
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset = dataEnd + 4;
   }
-  return true;
+
+  if (colorType === 0 || colorType === 2) return !hasTrns;
+  if (colorType === 3) return !hasTrns || trnsAllOpaque;
+  if ((colorType !== 4 && colorType !== 6) || bitDepth !== 8 || interlace !== 0) return false;
+
+  try {
+    const raw = zlib.inflateSync(Buffer.concat(idats));
+    const bpp = colorType === 6 ? 4 : 2;
+    const stride = width * bpp;
+    if (raw.length < height * (stride + 1)) return false;
+    let prev = new Uint8Array(stride);
+    let curr = new Uint8Array(stride);
+    let pos = 0;
+    for (let y = 0; y < height; y++) {
+      const filter = raw[pos++];
+      if (filter === 0) {
+        curr.set(raw.subarray(pos, pos + stride));
+      } else if (filter === 1) {
+        for (let i = 0; i < stride; i++) {
+          curr[i] = (raw[pos + i] + (i >= bpp ? curr[i - bpp] : 0)) & 255;
+        }
+      } else if (filter === 2) {
+        for (let i = 0; i < stride; i++) {
+          curr[i] = (raw[pos + i] + prev[i]) & 255;
+        }
+      } else if (filter === 3) {
+        for (let i = 0; i < stride; i++) {
+          const left = i >= bpp ? curr[i - bpp] : 0;
+          curr[i] = (raw[pos + i] + ((left + prev[i]) >> 1)) & 255;
+        }
+      } else if (filter === 4) {
+        for (let i = 0; i < stride; i++) {
+          const left = i >= bpp ? curr[i - bpp] : 0;
+          const up = prev[i];
+          const upLeft = i >= bpp ? prev[i - bpp] : 0;
+          curr[i] = (raw[pos + i] + paethPredictor(left, up, upLeft)) & 255;
+        }
+      } else {
+        return false;
+      }
+      pos += stride;
+      for (let i = bpp - 1; i < stride; i += bpp) {
+        if (curr[i] !== 255) return false;
+      }
+      const tmp = prev; prev = curr; curr = tmp;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function main() {
@@ -287,7 +366,7 @@ async function main() {
       await fsp.writeFile(inputPng, pngBytes);
     }
 
-    const opaque = pngGuaranteedOpaque(pngBytes);
+    const opaque = isPngOpaque(pngBytes);
     const page0 = path.join(stageDir, 'page-0.astc');
     const qualityFlag = `-${opts.quality}`;
     await execFileAsync(astcenc, ['-cl', inputPng, page0, '4x4', qualityFlag, '-j', '1', '-silent']);
