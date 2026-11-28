@@ -204,3 +204,70 @@ test('document.getElementById lazily populates static elements from index.html',
   assert.equal(sandbox.document.getElementById('commented'), null);
   assert.equal(sandbox.document.getElementById('missing'), null);
 });
+
+test('MOG_SceneMenu adapter resolves translated command labels via command symbol', () => {
+  const registered = [];
+  const loaded = [];
+  const existing = new Set([
+    'img/menus/main/commands/Inventory.rpgmvp',
+    'img/menus/main/commands/Equipment.rpgmvp',
+    'img/menus/main/commands/Save.rpgmvp',
+    'img/menus/main/commands/Options.rpgmvp',
+    'img/menus/main/commands/Exit Game.rpgmvp'
+  ]);
+
+  function Bitmap(w, h) { this.width = w; this.height = h; }
+  function Scene_Menu() {
+    this._commandWindow = {
+      _list: [
+        { name: 'Hàng tồn kho', symbol: 'item' },
+        { name: 'Thiết bị', symbol: 'equip' },
+        { name: 'Cứu', symbol: 'save' },
+        { name: 'Tùy chọn', symbol: 'options' },
+        { name: 'Thoát khỏi trò chơi', symbol: 'gameEnd' },
+        { name: 'Lệnh lạ', symbol: 'unknownCmd' }
+      ]
+    };
+  }
+  Scene_Menu.prototype.loadBitmapsMain = function() {
+    this._comBitmaps = this._commandWindow._list.map(c => ImageManager.loadMenusMainCommands(c.name));
+  };
+
+  const ImageManager = {
+    loadMenusMainCommands(name) {
+      loaded.push(name);
+      return { name };
+    }
+  };
+
+  const sandbox = {
+    Bitmap,
+    Scene_Menu,
+    ImageManager,
+    NativeHost: {
+      fs: { exists: p => existing.has(p) }
+    },
+    PMJS: {
+      optimizations: {
+        isEnabled: () => true,
+        refuse() { throw new Error('unexpected refuse'); }
+      },
+      plugins: {
+        installOptimization(plugin, spec) {
+          registered.push({ plugin, spec });
+        }
+      }
+    }
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(readRepoFile('js/pmjs-plugins/mog/scene-menu.js'), sandbox);
+
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0].plugin, 'MOG_SceneMenu');
+  assert.equal(registered[0].spec.install(), true);
+
+  const scene = new Scene_Menu();
+  scene.loadBitmapsMain();
+  assert.deepEqual(loaded, ['Inventory', 'Equipment', 'Save', 'Options', 'Exit Game']);
+  assert.equal(scene._comBitmaps[5] instanceof Bitmap, true);
+});

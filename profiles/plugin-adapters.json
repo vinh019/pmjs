@@ -235,6 +235,14 @@
       "modules": [
         "js/pmjs-plugins/community/lighting.js"
       ]
+    },
+    {
+      "plugins": [
+        "MOG_SceneMenu"
+      ],
+      "modules": [
+        "js/pmjs-plugins/mog/scene-menu.js"
+      ]
     }
   ]
 }
