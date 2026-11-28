@@ -129,6 +129,11 @@ function pageHeaderMatches(header, page, size) {
   return header.length >= 24 && header.subarray(0, 8).equals(PNG) &&
     header.readUInt32BE(16) === page.width && header.readUInt32BE(20) === page.height;
 }
+function decodeFailure(message) {
+  const error = new Error(message);
+  error.code = 'PMJS_IMAGE_DECODE';
+  return error;
+}
 async function readEncryptedMediaHeader(file, checkedHeader, key) {
   let prefix = Buffer.from(checkedHeader || []);
   if (prefix.length < 40) {
@@ -140,7 +145,7 @@ async function readEncryptedMediaHeader(file, checkedHeader, key) {
     } finally { await handle.close(); }
   }
   if (prefix.length < 32 || !prefix.subarray(0, 16).equals(ENCRYPTED_HEADER))
-    throw new Error('invalid encrypted asset header');
+    throw decodeFailure('invalid encrypted asset header');
   const body = Buffer.from(prefix.subarray(16));
   for (let i = 0; i < 16; ++i) body[i] ^= key[i];
   return body;
@@ -148,12 +153,12 @@ async function readEncryptedMediaHeader(file, checkedHeader, key) {
 async function decryptFile(file, output, key, extension, files, sourceSize) {
   const handle = await fsp.open(file, 'r');
   const prefix = Buffer.alloc(32);
-  try { if ((await handle.read(prefix, 0, 32, 0)).bytesRead !== 32) throw new Error('encrypted asset is truncated'); }
+  try { if ((await handle.read(prefix, 0, 32, 0)).bytesRead !== 32) throw decodeFailure('encrypted asset is truncated'); }
   finally { await handle.close(); }
-  if (!prefix.subarray(0, 16).equals(ENCRYPTED_HEADER)) throw new Error('invalid encrypted asset header');
+  if (!prefix.subarray(0, 16).equals(ENCRYPTED_HEADER)) throw decodeFailure('invalid encrypted asset header');
   const body = prefix.subarray(16);
   for (let i = 0; i < 16; ++i) body[i] ^= key[i];
-  if (!mediaHeader(body, extension)) throw new Error('decrypted media signature does not match encryption settings');
+  if (!mediaHeader(body, extension)) throw decodeFailure('decrypted media signature does not match encryption settings');
   async function* chunks() {
     yield body;
     yield* fs.createReadStream(file, { start: 32 });
@@ -602,10 +607,10 @@ async function prepareAssetsPhase({ gameRoot, cacheRoot, recipes, native, onProg
         if (offline && !materializeAudio && encrypted && hasPathPrefix(source, 'audio/')) {
           const prefix = Buffer.from(checkedSource.header || []);
           if (prefix.length < 32 || !prefix.subarray(0, 16).equals(ENCRYPTED_HEADER))
-            throw new Error('invalid encrypted audio header');
+            throw decodeFailure('invalid encrypted audio header');
           for (let i = 0; i < 16; ++i) prefix[16 + i] ^= settings.key[i];
           if (!mediaHeader(prefix.subarray(16), extension))
-            throw new Error('decrypted media signature does not match encryption settings');
+            throw decodeFailure('decrypted media signature does not match encryption settings');
           settings.sourceIdentity = await refreshIdentity('data/System.json', settings.hash, settings.sourceIdentity);
           sourceIdentity = await refreshIdentity(source, sourceHash, sourceIdentity);
           result.decisions.push({ source, sourceHash, recipe: null, encryptionSettingsSha256: settings.hash,
