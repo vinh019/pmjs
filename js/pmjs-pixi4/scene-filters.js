@@ -101,9 +101,20 @@ function nativeResolveFilterProgram(filter) {
   return shader._pmjsFilterProgram;
 }
 
+var nativeMaxFilterResolution = (function() {
+  try {
+    var envVal = (typeof NativeHost !== 'undefined' && NativeHost.runtime &&
+      typeof NativeHost.runtime.env === 'function')
+      ? Number(NativeHost.runtime.env('PMJS_FILTER_RESOLUTION') || 0) : 0;
+    if (Number.isFinite(envVal) && envVal >= 0.25 && envVal < 1) return envVal;
+  } catch (_) {}
+  return 1;
+})();
+
 function nativeRecordCustomFilter(filter, node, filters) {
   filters = filters || [filter];
   var resolution = filter.resolution === undefined ? 1 : Number(filter.resolution);
+  if (resolution > nativeMaxFilterResolution) resolution = nativeMaxFilterResolution;
   var padding = filter.padding === undefined ? 4 : Number(filter.padding) | 0;
   if (!Number.isFinite(resolution) || resolution <= 0 || resolution > 16 || padding < 0) return null;
   // Encoding must not repeat transform callbacks while reading filter bounds.

@@ -221,6 +221,62 @@ PMJS.mv.bitmap.requestImageFile = pmjsBitmapRequestImageWrap()(Bitmap.prototype.
     method: '_clearImgInstance',
     wrap: pmjsBitmapClearImgInstanceWrap()
   });
+  var pmjsPictureScale = 1;
+  try {
+    var envPictureScale = Number(
+      NativeHost.runtime.env('PMJS_PICTURE_SCALE') || 0);
+    if (Number.isFinite(envPictureScale) && envPictureScale >= 0.25 && envPictureScale < 1) {
+      pmjsPictureScale = envPictureScale;
+    }
+  } catch (_) {}
+
+  function pmjsDownscalePictureBitmap(bitmap) {
+    if (pmjsPictureScale >= 1 || !bitmap || bitmap._pmjsDownscaled || !bitmap._image) return;
+    var url = String(bitmap._url || '');
+    if (!/(?:^|\/)img\/pictures\//i.test(url)) return;
+    var img = bitmap._image;
+    var origW = Number(img.width) || 0;
+    var origH = Number(img.height) || 0;
+    if (origW <= 0 || origH <= 0 || origW * origH < 250000) return;
+    var base = bitmap.__baseTexture;
+    if (!base || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    var sw = Math.max(1, Math.ceil(origW * pmjsPictureScale));
+    var sh = Math.max(1, Math.ceil(origH * pmjsPictureScale));
+    try {
+      var canvas = document.createElement('canvas');
+      canvas.width = sw;
+      canvas.height = sh;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, origW * pmjsPictureScale, origH * pmjsPictureScale);
+      base.source = canvas;
+      base.resolution = pmjsPictureScale;
+      base.realWidth = sw;
+      base.realHeight = sh;
+      base.width = sw / pmjsPictureScale;
+      base.height = sh / pmjsPictureScale;
+      base.hasLoaded = true;
+      base._updateID = (base._updateID || 0) + 1;
+      if (typeof base.update === 'function') base.update();
+      bitmap.__canvas = canvas;
+      bitmap.__context = ctx;
+      bitmap._image = null;
+      bitmap._pmjsDownscaled = true;
+      Object.defineProperty(bitmap, 'width', {
+        configurable: true,
+        get: function() { return this.isReady() ? origW : 0; }
+      });
+      Object.defineProperty(bitmap, 'height', {
+        configurable: true,
+        get: function() { return this.isReady() ? origH : 0; }
+      });
+      if (typeof NativeImage !== 'undefined' && img instanceof NativeImage) {
+        try { img.src = ''; } catch (_) {}
+      }
+      if (typeof bitmap._setDirty === 'function') bitmap._setDirty();
+    } catch (_) {}
+  }
+
   methods.wrap({
     key: 'Bitmap._onLoad',
     id: 'pmjs.mv.image-cache-trim',
@@ -231,6 +287,7 @@ PMJS.mv.bitmap.requestImageFile = pmjsBitmapRequestImageWrap()(Bitmap.prototype.
     wrap: function(guestOnLoad) {
       var wrapped = function() {
         var result = guestOnLoad.apply(this, arguments);
+        pmjsDownscalePictureBitmap(this);
         pmjsScheduleImageCacheTrim();
         return result;
       };
