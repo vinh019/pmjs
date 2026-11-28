@@ -180,21 +180,20 @@ async function loadCatalog(options) {
     const packed = options.images === false ? new Map() : await require('./packed-cache.cjs').loadPackedCache(root, native, logger);
     if (packed === null || packed.damagedPacks?.length || data.packedImages !== (packed.size > 0)) throw new Error('packed image catalog changed');
     const releaseLease = await adoptInstalledLease(native.assets, root, data.keys);
-    const verifyCatalogFiles = !trustCache;
-    const derived = installationReport(await native.assets.installDerivedCatalog(data.derived, false, verifyCatalogFiles), 'derived catalog');
+    const derived = installationReport(await native.assets.installDerivedCatalog(data.derived, false, true), 'derived catalog');
     if (derived.rejected.length || derived.accepted.length !== data.derived.length) throw new Error('derived catalog rejected');
-    const images = installationReport(await native.assets.installPreparedCatalog(data.entries, false, verifyCatalogFiles), 'image catalog');
+    const images = installationReport(await native.assets.installPreparedCatalog(data.entries, false, true), 'image catalog');
     if (images.rejected.length || images.accepted.length !== data.entries.length) throw new Error('image catalog rejected');
     if (native.assets.installImageStorage) {
-      const storage = installationReport(await native.assets.installImageStorage(data.storage, verifyCatalogFiles), 'image storage');
+      const storage = installationReport(await native.assets.installImageStorage(data.storage, true), 'image storage');
       if (storage.rejected.length || storage.accepted.length !== data.storage.length) throw new Error('storage catalog rejected');
     }
     if (native.media?.installAudioViews) {
-      const audio = installationReport(native.media.installAudioViews(data.audio, verifyCatalogFiles), 'audio views');
+      const audio = installationReport(native.media.installAudioViews(data.audio, true), 'audio views');
       if (audio.rejected.length || audio.accepted.length !== data.audio.length) throw new Error('audio catalog rejected');
     }
     if (options.maps) {
-      const tiles = installationReport(await native.assets.installTileSetCatalog(data.tiles, false, verifyCatalogFiles), 'tile catalog');
+      const tiles = installationReport(await native.assets.installTileSetCatalog(data.tiles, false, true), 'tile catalog');
       if (tiles.rejected.length || tiles.accepted.length !== data.tiles.length) throw new Error('tile catalog rejected');
       native.assets.preparedMapIndex = data.mapIndex;
     }
