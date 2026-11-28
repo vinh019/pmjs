@@ -223,9 +223,11 @@ PMJS.mv.bitmap.requestImageFile = pmjsBitmapRequestImageWrap()(Bitmap.prototype.
   });
   var pmjsPictureScale = 1;
   try {
+    var envAstc = String(NativeHost.runtime.env('PMJS_ASTC') || '').trim().toLowerCase();
+    var astcActive = Boolean(envAstc && envAstc !== '0' && envAstc !== 'false' && envAstc !== 'off');
     var envPictureScale = Number(
       NativeHost.runtime.env('PMJS_PICTURE_SCALE') || 0);
-    if (Number.isFinite(envPictureScale) && envPictureScale >= 0.25 && envPictureScale < 1) {
+    if (!astcActive && Number.isFinite(envPictureScale) && envPictureScale >= 0.25 && envPictureScale < 1) {
       pmjsPictureScale = envPictureScale;
     }
   } catch (_) {}

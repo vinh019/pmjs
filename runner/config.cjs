@@ -110,6 +110,25 @@ function resolveDefaults(input) {
   if (!Number.isSafeInteger(assetPreparation.workspaceBytes) || assetPreparation.workspaceBytes < 0 ||
       assetPreparation.workspaceBytes > 256 * 1024 * 1024)
     throw new Error('assetPreparation.workspaceBytes must be an integer from 0 to 268435456');
+  const envAstc = String(process.env.PMJS_ASTC || '').trim().toLowerCase();
+  if (envAstc && envAstc !== '0' && envAstc !== 'false' && envAstc !== 'off') {
+    if (!policyOverrides.astc) {
+      const quality = ['fast', 'medium', 'thorough'].includes(envAstc) ? envAstc : 'fast';
+      assetPreparation.astc = { enabled: true, quality };
+      policyOverrides.astc = true;
+    }
+    if (!policyOverrides.losslessPrefixes) {
+      assetPreparation.losslessPrefixes = [
+        'img/characters/',
+        'img/tilesets/',
+        'img/system/',
+        'img/faces/',
+        'img/animations/',
+        'img/menus/'
+      ];
+      policyOverrides.losslessPrefixes = true;
+    }
+  }
   assetPreparation.losslessPrefixes = validLosslessPrefixes(assetPreparation.losslessPrefixes);
   assetPreparation.astc = astcSettings(assetPreparation.astc);
   if (!assetPreparation.enabled) assetPreparation.maps = false;
