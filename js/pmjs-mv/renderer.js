@@ -113,8 +113,7 @@ PMJS.methods.wrap({
         var blend = this._blendColor;
         var hasTone = tone && (tone[0] || tone[1] || tone[2] || tone[3]);
         var hasBlend = blend && blend[3] > 0;
-        if ((hasTone || hasBlend) &&
-            (!hasTone || Object.getPrototypeOf(this) === Sprite.prototype)) {
+        if (hasTone || hasBlend) {
           this._colorTone = neutralTone;
           this._blendColor = neutralBlend;
           try {
@@ -124,8 +123,6 @@ PMJS.methods.wrap({
             this._blendColor = blend;
           }
         }
-        if (hasTone) PMJS.optimizations.reportFallback('sprite.native-tint',
-          'sprite subclass requires Canvas tone processing');
       } else if (this._pmjsNativeSpriteTint !== false &&
           PMJS.optimizations.isEnabled('sprite.native-tint')) {
         PMJS.optimizations.reportFallback('sprite.native-tint',

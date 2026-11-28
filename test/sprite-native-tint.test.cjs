@@ -484,7 +484,7 @@ test('color arithmetic stays premultiplied and matches the tint model within 1 L
   }
 });
 
-test('subclasses with non-neutral tone retain CPU tint across tone updates', () => {
+test('subclasses with non-neutral tone use GPU shader tint across tone updates', () => {
   const ctx = setupEnvironment();
   function Sprite_Picture() {
     ctx.Sprite.apply(this, arguments);
@@ -507,12 +507,11 @@ test('subclasses with non-neutral tone retain CPU tint across tone updates', () 
     picture._refresh();
   }
 
-  assert.ok(picture.executeTintCalls > 0);
-  assert.equal(picture.texture.baseTexture, picture._tintTexture);
+  assert.equal(picture.executeTintCalls, 0);
+  assert.equal(picture.texture.baseTexture, bitmap.baseTexture);
   assert.equal(picture.texture.frame.width, 816);
   assert.equal(picture.texture.frame.height, 624);
-  assert.equal(ctx.warnings.length, 1);
-  assert.match(ctx.warnings[0], /sprite.native-tint refused for this use: sprite subclass requires Canvas tone processing/);
+  assert.deepEqual(ctx.warnings, []);
 });
 
 for (const method of ['_refresh', '_executeTint', '_needsTint']) {
