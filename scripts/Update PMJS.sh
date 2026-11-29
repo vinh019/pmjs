@@ -82,8 +82,11 @@ if [ -z "$SRC_DIR" ] || [ ! -d "$SRC_DIR/js" ]; then
   exit 1
 fi
 
-mkdir -p "$INSTALL_DIR"
+mkdir -p "$INSTALL_DIR" "/mnt/mmc/ports/_inbox"
 cp -rf "$SRC_DIR/js" "$SRC_DIR/profiles" "$SRC_DIR/runner" "$INSTALL_DIR/"
+if [ -d "$SRC_DIR/scripts" ]; then
+  cp -rf "$SRC_DIR/scripts" "$INSTALL_DIR/"
+fi
 
 # Ensure PMJS_TRUST_CACHE=1, PMJS_ASTC=1, PMJS_GPU_BOOST=auto, and CPU/GPU wrapper is installed
 cat > /usr/bin/pmjs <<'WRAPPER'
@@ -118,11 +121,16 @@ exit $RC
 WRAPPER
 chmod +x /usr/bin/pmjs
 
-# Self-update this updater script if updated in repo
+# Self-update this updater script and auto-installer script if updated in repo
 if [ -f "$SRC_DIR/scripts/Update PMJS.sh" ]; then
   cp -f "$SRC_DIR/scripts/Update PMJS.sh" "/mnt/mmc/ROMS/Ports/Update PMJS.sh"
   sed -i 's/\r$//' "/mnt/mmc/ROMS/Ports/Update PMJS.sh"
   chmod +x "/mnt/mmc/ROMS/Ports/Update PMJS.sh"
+fi
+if [ -f "$SRC_DIR/scripts/Install RPGM Games.sh" ]; then
+  cp -f "$SRC_DIR/scripts/Install RPGM Games.sh" "/mnt/mmc/ROMS/Ports/Install RPGM Games.sh"
+  sed -i 's/\r$//' "/mnt/mmc/ROMS/Ports/Install RPGM Games.sh"
+  chmod +x "/mnt/mmc/ROMS/Ports/Install RPGM Games.sh"
 fi
 
 echo "$REMOTE_SHA" > "$VERSION_FILE"

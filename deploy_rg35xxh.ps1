@@ -30,10 +30,16 @@ try {
 set -e
 tar -xf /tmp/pmjs_js_update.tar -C /opt/pmjs/share/pmjs
 rm -f /tmp/pmjs_js_update.tar
+mkdir -p "/mnt/mmc/ports/_inbox"
 if [ -f "/opt/pmjs/share/pmjs/scripts/Update PMJS.sh" ]; then
   cp -f "/opt/pmjs/share/pmjs/scripts/Update PMJS.sh" "/mnt/mmc/ROMS/Ports/Update PMJS.sh"
   sed -i 's/\r$//' "/mnt/mmc/ROMS/Ports/Update PMJS.sh"
   chmod +x "/mnt/mmc/ROMS/Ports/Update PMJS.sh"
+fi
+if [ -f "/opt/pmjs/share/pmjs/scripts/Install RPGM Games.sh" ]; then
+  cp -f "/opt/pmjs/share/pmjs/scripts/Install RPGM Games.sh" "/mnt/mmc/ROMS/Ports/Install RPGM Games.sh"
+  sed -i 's/\r$//' "/mnt/mmc/ROMS/Ports/Install RPGM Games.sh"
+  chmod +x "/mnt/mmc/ROMS/Ports/Install RPGM Games.sh"
 fi
 cat > /usr/bin/pmjs <<'WRAPPER'
 #!/bin/sh
