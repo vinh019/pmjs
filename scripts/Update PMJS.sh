@@ -45,7 +45,8 @@ fi
 LOCAL_SHA=""
 [ -f "$VERSION_FILE" ] && LOCAL_SHA=$(cat "$VERSION_FILE" 2>/dev/null)
 
-if [ "$REMOTE_SHA" = "$LOCAL_SHA" ]; then
+if [ "$REMOTE_SHA" = "$LOCAL_SHA" ] && [ -f "/mnt/mmc/ROMS/Ports/Install RPGM Games.sh" ] && [ -f "$INSTALL_DIR/scripts/install-rpgm-games.mjs" ]; then
+  mkdir -p "/mnt/mmc/ports/_inbox"
   say "PMJS is already up to date (${REMOTE_SHA:0:7})."
   sleep 2
   command -v pm_finish >/dev/null 2>&1 && pm_finish
