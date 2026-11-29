@@ -10,4 +10,5 @@ __pycache__/
 /CMakeUserPresets.json
 /tools/linux-arm64/.cache/
 /.tools/
+*.muxupd
 tmp/
