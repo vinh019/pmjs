@@ -22,6 +22,7 @@ const { createDiagnostics, reclamationMemoryState } = require('./diagnostics.cjs
 const { createMemoryReclaimer } = require('./memory-reclamation.cjs');
 const { createSettings, createInputFilter } = require('./settings.cjs');
 const { createFpsCounter } = require('./fps-counter.cjs');
+const { createGpuBoost } = require('./gpu-boost.cjs');
 
 function sendSupervisorHeartbeat(processHandle, heartbeat) {
   if (!processHandle || typeof processHandle.send !== 'function' || !processHandle.connected) return false;
@@ -486,7 +487,7 @@ async function runSession(input, diagnostics, setNative) {
   console.log(`[pmjs] startup stage=host-initialized elapsed_ms=${(performance.now() - startupStarted).toFixed(1)}`);
   let pendingInvalidations = 0, retryInvalidationAt = 0;
   let invalidatePreparation, invalidatePreparationCatalog;
-  let dispatcher, settings, fpsCounter;
+  let dispatcher, settings, fpsCounter, gpuBoost;
   let removePromiseRejectionBridge;
   let subprocesses, reloadRequested = false, finishSession;
   let cancelFrameSchedule = () => {};
@@ -696,6 +697,10 @@ async function runSession(input, diagnostics, setNative) {
     diagnostics.stage('playing');
     console.log(`[pmjs] ready size=${options.width}x${options.height} startup_ms=${(performance.now() - startupStarted).toFixed(1)}`);
     fpsCounter = createFpsCounter(native);
+    gpuBoost = createGpuBoost();
+    if (gpuBoost.supported) {
+      console.log(`[pmjs] gpu-boost initialized mode=${gpuBoost.mode} boost_freq=${gpuBoost.boostFreq}`);
+    }
     let diagnosticsFrameIndex = 0;
     const filterInput = createInputFilter();
     await new Promise((resolve, reject) => {
@@ -767,8 +772,11 @@ async function runSession(input, diagnostics, setNative) {
             // Sample one in eight frames: no extra clock read on the other seven.
             if ((++diagnosticsFrameIndex & 7) === 0) {
               const observedAt = performance.now();
-              diagnostics.observeFrame(observedAt - now, observedAt);
+              const frameDurationMs = observedAt - now;
+              diagnostics.observeFrame(frameDurationMs, observedAt);
               memoryReclaimer.poll(observedAt);
+              gpuBoost.observeFrame(frameDurationMs, observedAt,
+                timing.uncapped ? 60 : timing.renderHz, diagnosticsFrameIndex);
             }
             if (!timing.uncapped) {
               deadline = advanceDeadline(deadline, native.runtime.monotonicNow(), timing.renderPeriod);
@@ -791,6 +799,7 @@ async function runSession(input, diagnostics, setNative) {
     try { native.runtime.quit(); } catch (_) {}
     throw error;
   } finally {
+    if (gpuBoost) gpuBoost.dispose();
     if (fpsCounter) fpsCounter.dispose();
     if (settings) await settings.waitForSave();
     if (removePromiseRejectionBridge) removePromiseRejectionBridge();

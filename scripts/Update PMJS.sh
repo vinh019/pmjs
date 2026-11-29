@@ -85,29 +85,29 @@ fi
 mkdir -p "$INSTALL_DIR"
 cp -rf "$SRC_DIR/js" "$SRC_DIR/profiles" "$SRC_DIR/runner" "$INSTALL_DIR/"
 
-# Ensure PMJS_TRUST_CACHE=1, PMJS_ASTC=1, and CPU/GPU performance wrapper is installed
+# Ensure PMJS_TRUST_CACHE=1, PMJS_ASTC=1, PMJS_GPU_BOOST=auto, and CPU/GPU wrapper is installed
 cat > /usr/bin/pmjs <<'WRAPPER'
 #!/bin/sh
 export PMJS_TRUST_CACHE="${PMJS_TRUST_CACHE:-1}"
 export PMJS_ASTC="${PMJS_ASTC:-1}"
+export PMJS_GPU_BOOST="${PMJS_GPU_BOOST:-auto}"
 
 CPU_GOV_FILE="/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
-GPU_GOV_FILE="/sys/class/devfreq/gpu/governor"
+GPU_MIN_FILE="/sys/class/devfreq/gpu/min_freq"
 ORIG_CPU_GOV=""
-ORIG_GPU_GOV=""
+ORIG_GPU_MIN=""
 
 if [ -w "$CPU_GOV_FILE" ]; then
   ORIG_CPU_GOV=$(cat "$CPU_GOV_FILE" 2>/dev/null)
   echo performance > "$CPU_GOV_FILE" 2>/dev/null || true
 fi
-if [ -w "$GPU_GOV_FILE" ]; then
-  ORIG_GPU_GOV=$(cat "$GPU_GOV_FILE" 2>/dev/null)
-  echo performance > "$GPU_GOV_FILE" 2>/dev/null || true
+if [ -w "$GPU_MIN_FILE" ]; then
+  ORIG_GPU_MIN=$(cat "$GPU_MIN_FILE" 2>/dev/null)
 fi
 
 restore_govs() {
   [ -n "$ORIG_CPU_GOV" ] && [ -w "$CPU_GOV_FILE" ] && echo "$ORIG_CPU_GOV" > "$CPU_GOV_FILE" 2>/dev/null || true
-  [ -n "$ORIG_GPU_GOV" ] && [ -w "$GPU_GOV_FILE" ] && echo "$ORIG_GPU_GOV" > "$GPU_GOV_FILE" 2>/dev/null || true
+  [ -n "$ORIG_GPU_MIN" ] && [ -w "$GPU_MIN_FILE" ] && echo "$ORIG_GPU_MIN" > "$GPU_MIN_FILE" 2>/dev/null || true
 }
 trap restore_govs EXIT INT TERM
 
